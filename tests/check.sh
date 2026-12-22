@@ -45,7 +45,9 @@ cd .build/rdp/server/Sample
 port=53489
 openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=localhost -keyout server.key -out server.crt 2>/dev/null
 DYLD_LIBRARY_PATH="$sdk/lib" "$sdk/bin/winpr-hash" -u sample -p sample -f sam >test.sam
-WLOG_LEVEL=DEBUG ./sfreerdp-server --port=$port --cert=server.crt --key=server.key >server.log 2>&1 &
+# Keep buffered scan-code traces separate from errors and test callbacks.
+# A disconnect message on stderr can otherwise split a key-down line in two.
+WLOG_LEVEL=DEBUG ./sfreerdp-server --port=$port --cert=server.crt --key=server.key >server.log 2>server.stderr.log &
 pid=$!
 port2=53490
 store=$(mktemp -d "$PWD/Certificate Test.XXXXXX")
@@ -55,7 +57,7 @@ store=$(mktemp -d "$PWD/Certificate Test.XXXXXX")
   while [ ! -f "$store/wake" ]; do sleep 0.1; done
   export WLOG_LEVEL=DEBUG
   exec ./sfreerdp-server --port=$port2 --cert=server.crt --key=server.key
-) >server2.log 2>&1 &
+) >server2.log 2>server2.stderr.log &
 pid2=$!
 trap 'kill "$pid" "$pid2" 2>/dev/null || true' EXIT
 for attempt in {1..80}; do
@@ -96,8 +98,9 @@ set -o pipefail
 .build/window-test "$port" "$fp" "$port2" "$store/wake" 2>&1 | tee .build/window-test.log
 lsof -nP -a -p "$pid2" -iTCP:$port2 -sTCP:LISTEN | grep -q "127.0.0.1:$port2"
 test "$(grep -c 'Accepting client from' .build/rdp/server/Sample/server2.log)" -eq 1
-grep -q 'wallpaper requested=1' .build/rdp/server/Sample/server.log
-grep -q 'wallpaper requested=0' .build/rdp/server/Sample/server.log
+callbacks=.build/rdp/server/Sample/server.stderr.log
+grep -q 'wallpaper requested=1' "$callbacks"
+grep -q 'wallpaper requested=0' "$callbacks"
 echo "Server received both wallpaper settings"
 grep -q 'keyboard event (flags:0x0000 code:0x0044)' .build/rdp/server/Sample/server.log
 grep -q 'keyboard event (flags:0x8000 code:0x0044)' .build/rdp/server/Sample/server.log
@@ -118,12 +121,12 @@ expected.extend((-ctrl,ctrl,shift,0x1a,-0x1a,0x1b,-0x1b,-shift,alt,0x20,-0x20,-a
 assert any(keys[i:i+len(expected)] == expected for i in range(len(keys))), keys
 print("Left/right Command, Ctrl overlap, Shift, Option, menu shortcuts and focus release reached the RDP peer")
 PY
-grep -q 'audio client=0 server=0 microphone=0' "$log"
-grep -q 'audio client=1 server=0 microphone=0' "$log"
-grep -q 'audio client=0 server=1 microphone=0' "$log"
+grep -q 'audio client=0 server=0 microphone=0' "$callbacks"
+grep -q 'audio client=1 server=0 microphone=0' "$callbacks"
+grep -q 'audio client=0 server=1 microphone=0' "$callbacks"
 grep -q 'Loaded mac backend for rdpsnd' .build/window-test.log
-grep -q 'RDPSND PCM acknowledged' "$log"
+grep -q 'RDPSND PCM acknowledged' "$callbacks"
 if [ "${LINKDESK_TEST_TONE:-0}" = 1 ]; then
-  grep -q 'RDPSND sending 440/660 Hz test tone' "$log"
+  grep -q 'RDPSND sending 440/660 Hz test tone' "$callbacks"
 fi
 echo "Mac, Windows and disabled audio settings, Mac backend and PCM transfer passed"

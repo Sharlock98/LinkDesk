@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="#安装">安装</a> · <a href="#连接远程桌面">连接远程桌面</a> · <a href="#传输文件">传输文件</a> · <a href="#常见问题">常见问题</a> · <a href="docs/guide.md">使用手册</a> · <a href="docs/build.md">源码构建</a>
+  <a href="#安装">安装</a> · <a href="#连接远程桌面">连接远程桌面</a> · <a href="#传输文件">传输文件</a> · <a href="docs/game.md">游戏模式</a> · <a href="#常见问题">常见问题</a> · <a href="docs/guide.md">使用手册</a> · <a href="docs/build.md">源码构建</a>
 </p>
 
 ## 安装
@@ -63,6 +63,14 @@ SFTP 可以独立使用。远端需要启用 SSH 和 SFTP，并允许当前账�
 
 同名文件夹会合并，已有文件默认跳过。要改名或确认覆盖，请在右栏单选文件，再点「操作 → 另存为…」。[查看批量传输和自动加速说明](docs/guide.md#文件传输)
 
+## 游戏模式（可选构建）
+
+在 Windows 上运行 Sunshine，Mac 上用 `./build.sh --game` 构建包含游戏模式的 LinkDesk。选中电脑后点击「游戏模式」或按 ⌘G，首次配对完成后选择 Desktop。普通构建仍保留 RDP 和 SFTP，下载版本包含哪些功能以发布说明为准。
+
+游戏模式会共享 Windows 本机屏幕。建议先试 **1440p、60 FPS、35 Mbps**。按 ⇧⌘B 切换平滑缓冲，按 ⇧⌘I 查看实际显示帧率，⌘W 停止串流并保留主机应用。[配对、操作和性能说明](docs/game.md)
+
+如果接收帧率接近 60 FPS，画面却每隔半秒顿一下，可以参考 [Mac 上的 Wi-Fi 抖动实测](docs/game.md#wi-fi-抖动实测)。
+
 ## 常见问题
 
 | 遇到的问题 | 建议先试 |
@@ -76,4 +84,4 @@ SFTP 可以独立使用。远端需要启用 SSH 和 SFTP，并允许当前账�
 
 - [使用手册](docs/guide.md)涵盖多台电脑、快捷键、音频、显示、密码与证书、SFTP 和电源操作。
 - [构建与测试](docs/build.md)包含依赖安装、本机 RDP 与 SFTP 测试、传输测速和 4K 显示测试。
-- LinkDesk 的原创代码采用 [MIT 许可证](LICENSE)。FreeRDP、OpenSSL 和 libssh 沿用各自的许可证。
+- LinkDesk 的原创代码采用 [MIT 许可证](LICENSE)。游戏版链接 GPLv3 的 Moonlight 核心。各依赖和组合构建的许可见[构建说明](docs/build.md#游戏版构建与测试)。

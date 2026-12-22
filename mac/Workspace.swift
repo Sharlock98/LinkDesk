@@ -83,6 +83,9 @@ private struct TabStrip: View {
 final class Workspace: NSObject, NSWindowDelegate {
     let model: Connections
     let window: NSWindow
+#if LINKDESK_GAME
+    @MainActor lazy var game = GameMode(model)
+#endif
     private var transfers: [NSWindow:Transfers] = [:]
     private let root = NSView()
     private let home: NSView
@@ -118,6 +121,9 @@ final class Workspace: NSObject, NSWindowDelegate {
         tabs.autoresizingMask = [.width,.minYMargin]
         root.addSubview(tabs)
         model.openTransfers = { [weak self] pc in self?.openTransfers(pc) }
+#if LINKDESK_GAME
+        model.openGame = { [weak self] pc in self?.game.open(pc) }
+#endif
         model.selectionChanged = { [weak self] in self?.refresh() }
         refresh()
         window.center()

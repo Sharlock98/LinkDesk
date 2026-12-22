@@ -24,6 +24,43 @@ brew install libssh openssl@3 cmake ninja
 > [!NOTE]
 > 本地构建可能在动态库中写入编译目录路径。公开分发前，请在不含个人信息的目录中重新构建依赖和应用，确认未带入 `.local-bundle-id`，并检查压缩包及签名。
 
+## 游戏版构建与测试
+
+普通构建保持原有的 RDP 和 SFTP 功能。带游戏模式的构建另存于 `dist/game/`，通过 `LINKDESK_GAME` 编译开关接入同一个 LinkDesk 应用。原生菜单、窗口、输入、VideoToolbox 解码、Metal 显示和双声道音频都在同一进程中运行。无需安装独立的 Mac 串流客户端。
+
+```sh
+brew install opus
+./build.sh --game
+./tests/game/check.sh --preview
+# 媒体夹具需要带 VideoToolbox 编码器的 FFmpeg
+brew install ffmpeg
+./tests/game/media.sh
+```
+
+- [游戏引擎构建脚本](../game/engine.sh)固定 [Moonlight Common C](https://github.com/moonlight-stream/moonlight-common-c)、匹配的 ENet 和 nanoRS 源码版本，使用 SHA-256 验证下载。Opus、OpenSSL 和 libssh 从 Apple 芯片 Homebrew 目录打包。变更依赖后请重新构建。各测试与构建共用 `.build/`，请顺序运行。
+- `check.sh` 验证主机及响应格式、加密串流地址、证书与存储隔离、预设、按键释放、时间戳、抖动模拟、帧统计、Metal 管线和同主机 RDP 保护。`--preview` 只用虚构电脑生成界面预览。媒体测试使用本机合成的 1440p 白帧，检查 H.264 和 HEVC 硬解输出、像素值、错误长度和分片的起始码。另用合成 Opus 音频检查 240 毫秒突发、缓冲区回绕、丢包补偿和缺音恢复，该测试不会打开扬声器。
+- 旧版测试可运行 `OUTPUT_DIR=dist/game ./tests/check.sh` 和 `OUTPUT_DIR=dist/game PATH="$PWD/.build/sftp-env/bin:$PATH" ./tests/sftp.sh`，使用游戏版的依赖。SFTP 测试环境见下节。
+
+### 可选的真机测试
+
+先在 LinkDesk 中完成配对，并确认 Windows 已进入可共享的本机桌面。以下测试主动开始或继续 Desktop 串流，使用默认 Sunshine 端口，显示主机的真实内容。不要与其他串流同时运行。测试窗口关闭后游戏仍然运行。请用已配对的主机名替换示例中的 `pc.local`。
+
+```sh
+# 简化窗口，依次传入主机、目标 Mbps、编码和采样秒数
+./tests/game/live.sh pc.local 35 hevc 20
+# 完整窗口生命周期，先测默认平滑，再测低延迟
+LINKDESK_TEST_SOUND=1 ./tests/game/window.sh pc.local 60
+LINKDESK_TEST_SOUND=1 LINKDESK_TEST_SMOOTH=0 ./tests/game/window.sh pc.local 60
+```
+
+完整测试使用独立的临时偏好设置，只有配对凭据来自本机。测试不转发用户的键鼠和手柄，默认不在 Mac 播放声音。分别设置 `LINKDESK_TEST_HEIGHT=1080`、`LINKDESK_TEST_RATE=20`、`LINKDESK_TEST_H264=1` 可变更完整测试请求。需要窗口模式时设置 `LINKDESK_TEST_FULLSCREEN=0`。
+
+每次采样输出接收、解码、Metal 提交和有效呈现的帧数，另有耗时、帧序号间隙、最长帧间隔、超过 50 毫秒的间隔次数及音频计数。比较各轮时保持同一显示器和相近场景，跳过开头两次采样。采样期间请避免额外的窗口捕获。指标定义见[使用指南](game.md#如何判断卡在哪里)。
+
+### 组件许可
+
+LinkDesk 原创源码保留 [MIT 许可](../LICENSE)。游戏版链接 [GPLv3 的 Moonlight 核心](https://github.com/moonlight-stream/moonlight-common-c/blob/ab8181cabaea5deb69d4c7d3911a04ecdfa4e114/LICENSE.txt)，组合构建按 GPLv3 处理。应用内的 `Contents/Resources/` 包含 [GameMode-NOTICE](../game/NOTICE.txt) 与各组件许可。对外发布游戏版前，请准备与该版本对应的完整源码、依赖和构建说明。Sunshine 由 Windows 主机单独安装。
+
 ## 本机 RDP 测试
 
 ```sh

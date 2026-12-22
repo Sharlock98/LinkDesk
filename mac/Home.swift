@@ -61,6 +61,10 @@ final class Connections: ObservableObject {
     @Published private(set) var active: Session?
     var busy: Bool { pending != nil }
     var openTransfers: (@MainActor (PC) -> Void)?
+#if LINKDESK_GAME
+    var openGame: (@MainActor (PC) -> Void)?
+    @Published var streamingHost: String?
+#endif
     var transferFocused = false {
         didSet { active?.clipboardPaused = transferFocused }
     }
@@ -212,6 +216,12 @@ final class Connections: ObservableObject {
         if let pending { pending.stop(); return }
         guard canConnect, !disconnectingAll else { return }
         if let existing { show(existing); return }
+#if LINKDESK_GAME
+        if pc.host.lowercased() == streamingHost {
+            message = "这台电脑正在游戏串流，请先结束串流再使用远程桌面。"
+            return
+        }
+#endif
         let target = pc
         let entered = password
         let secret: String
@@ -363,6 +373,18 @@ struct Home: View {
                     .background(colors.selection,in:RoundedRectangle(cornerRadius:9))
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(colors.link).help("通过 SFTP 上传和下载文件")
+#if LINKDESK_GAME
+            Button { model.openGame?(model.pc) } label: {
+                HStack {
+                    Label("游戏模式",systemImage:"gamecontroller.fill")
+                    Spacer()
+                    Image(systemName:model.streamingHost == nil ? "arrow.up.right" : "dot.radiowaves.left.and.right")
+                        .font(.caption)
+                }.font(.system(size:13,weight:.medium)).padding(.horizontal,10).frame(height:34)
+                    .background(colors.selection,in:RoundedRectangle(cornerRadius:9))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(colors.link).help("通过 Sunshine 串流桌面或游戏")
+#endif
             VStack(alignment:.leading,spacing:12) {
                 Text("我的电脑").font(.system(size:12,weight:.medium)).foregroundStyle(colors.detail).padding(.leading,6)
                 if model.records.isEmpty {
@@ -372,6 +394,9 @@ struct Home: View {
                 ScrollView {
                     ForEach(model.records) { item in
                         computerRow(item).contextMenu {
+#if LINKDESK_GAME
+                            Button("游戏模式…") { model.openGame?(item) }
+#endif
                             if let session = model.session(for:item) {
                                 Button("断开连接") { session.disconnect() }
                             } else {

@@ -510,7 +510,10 @@ int32_t desk_run(Desk *d, const char *host, int32_t port, const char *user, cons
 }
 
 #include <winpr/input.h>
+int32_t desk_virtual_key(int32_t keycode) {
+    return GetVirtualKeyCodeFromKeycode(keycode, WINPR_KEYCODE_TYPE_APPLE);
+}
+
 int32_t desk_scan(int32_t keycode) {
-    DWORD vk = GetVirtualKeyCodeFromKeycode(keycode, WINPR_KEYCODE_TYPE_APPLE);
-    return GetVirtualScanCodeFromVirtualKeyCode(vk, 4);
+    return GetVirtualScanCodeFromVirtualKeyCode(desk_virtual_key(keycode), 4);
 }

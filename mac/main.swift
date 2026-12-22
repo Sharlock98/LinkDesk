@@ -10,14 +10,22 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps:true)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
-    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
-        guard workspace.window.isVisible, workspace.needsPowerChoice else { return .terminateNow }
+    @MainActor func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        func finish() -> NSApplication.TerminateReply {
+#if LINKDESK_GAME
+            if workspace.game.stopForQuit({ sender.reply(toApplicationShouldTerminate:true) }) { return .terminateLater }
+#endif
+            return .terminateNow
+        }
+        guard workspace.window.isVisible, workspace.needsPowerChoice else { return finish() }
         guard !connections.disconnectingAll else { return .terminateCancel }
         switch workspace.confirmPower() {
         case .alertSecondButtonReturn:
-            connections.disconnectAll { sender.reply(toApplicationShouldTerminate:true) }
+            connections.disconnectAll {
+                if finish() == .terminateNow { sender.reply(toApplicationShouldTerminate:true) }
+            }
             return .terminateLater
-        case .alertThirdButtonReturn: return .terminateNow
+        case .alertThirdButtonReturn: return finish()
         default: return .terminateCancel
         }
     }
@@ -53,6 +61,9 @@ final class App: NSObject, NSApplicationDelegate {
             item.tag = i
         }
         session.addItem(.separator())
+#if LINKDESK_GAME
+        session.addItem(withTitle:"游戏模式…",action:#selector(openGame),keyEquivalent:"g").target = self
+#endif
         session.addItem(withTitle:"文件传输…",action:#selector(openTransfers),keyEquivalent:"").target = self
         session.addItem(withTitle:"配置断开后的电源操作",action:#selector(powerSetup),keyEquivalent:"").target = self
         let disconnect = session.addItem(withTitle:"断开连接",action:#selector(disconnect(_:)),keyEquivalent:"")
@@ -83,12 +94,21 @@ final class App: NSObject, NSApplicationDelegate {
         if connections.sessions.indices.contains(sender.tag) { connections.show(connections.sessions[sender.tag]) }
     }
     @objc func sendKeys(_ sender:NSMenuItem) {
+        guard NSApp.keyWindow === workspace.window else { return }
         let shortcuts: [[Int32]] = [[0x15b],[0x1d,0x38,0x153],[0x38,0xf],[0x15b,0x20]]
         connections.active?.desktop?.chord(shortcuts[sender.tag])
     }
     @MainActor @objc func openTransfers() { workspace.openTransfers(connections.active?.pc ?? connections.pc) }
+#if LINKDESK_GAME
+    @MainActor @objc func openGame() { workspace.game.open(connections.active?.pc ?? connections.pc) }
+#endif
     @objc func powerSetup() { DisconnectPower.showSetup() }
-    @objc func disconnect(_ sender:NSMenuItem) { connections.active?.disconnect() }
+    @MainActor @objc func disconnect(_ sender:NSMenuItem) {
+#if LINKDESK_GAME
+        if workspace.game.isKey { workspace.game.stop(); return }
+#endif
+        connections.active?.disconnect()
+    }
 }
 
 let app = NSApplication.shared

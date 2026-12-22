@@ -32,4 +32,5 @@ void desk_free(Desk *);
 void desk_key(Desk *, int32_t scan, int32_t down, int32_t repeat);
 void desk_mouse(Desk *, int32_t flags, int32_t x, int32_t y);
 void desk_text(Desk *, const uint16_t *, int32_t length);
+int32_t desk_virtual_key(int32_t keycode);
 int32_t desk_scan(int32_t keycode);

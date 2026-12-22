@@ -1,0 +1,16 @@
+LinkDesk — 游戏模式 / Game Mode
+
+The optional game build links Moonlight Common C under GNU GPL version 3.
+See Moonlight-GPLv3.txt for the terms for the combined game build.
+LinkDesk's original sources retain their MIT license (LinkDesk-MIT.txt).
+
+Moonlight Common C · https://github.com/moonlight-stream/moonlight-common-c
+ENet · https://github.com/cgutman/enet · enet-LICENSE.txt
+nanoRS · https://github.com/sleepybishop/nanors · nanors-LICENSE.txt
+Opus · https://opus-codec.org/ · Opus-COPYING.txt
+OpenSSL, FreeRDP and libssh license notices are included in this directory.
+Apple's system frameworks are supplied by macOS.
+
+The build scripts and source revisions are in build.sh and game/engine.sh.
+Sunshine runs separately on the host and is not included in LinkDesk.
+No game content is bundled.
