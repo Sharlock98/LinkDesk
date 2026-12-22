@@ -9,7 +9,12 @@ final class App: NSObject, NSApplicationDelegate {
         workspace.window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
+    @MainActor func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {
+#if LINKDESK_GAME
+        if workspace.game.returningToSetup { return false }
+#endif
+        return true
+    }
     @MainActor func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         func finish() -> NSApplication.TerminateReply {
 #if LINKDESK_GAME

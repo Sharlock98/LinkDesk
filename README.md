@@ -63,11 +63,11 @@ SFTP 可以独立使用。远端需要启用 SSH 和 SFTP，并允许当前账�
 
 同名文件夹会合并，已有文件默认跳过。要改名或确认覆盖，请在右栏单选文件，再点「操作 → 另存为…」。[查看批量传输和自动加速说明](docs/guide.md#文件传输)
 
-## 游戏模式（可选构建）
+## 游戏模式
 
-在 Windows 上运行 Sunshine，Mac 上用 `./build.sh --game` 构建包含游戏模式的 LinkDesk。选中电脑后点击「游戏模式」或按 ⌘G，首次配对完成后选择 Desktop。普通构建仍保留 RDP 和 SFTP，下载版本包含哪些功能以发布说明为准。
+从 GitHub 下载的 LinkDesk 0.9.1 已包含游戏模式。在 Windows 上运行 [Sunshine](https://github.com/LizardByte/Sunshine/releases)，Mac 上选中电脑后点击「游戏模式」或按 ⌘G，首次配对完成后选择 Desktop。自行构建时请使用 `./build.sh --game`。
 
-游戏模式会共享 Windows 本机屏幕。建议先试 **1440p、60 FPS、35 Mbps**。按 ⇧⌘B 切换平滑缓冲，按 ⇧⌘I 查看实际显示帧率，⌘W 停止串流并保留主机应用。[配对、操作和性能说明](docs/game.md)
+游戏模式会共享 Windows 本机屏幕。建议先试 **1440p、60 FPS、35 Mbps**。按住 **⌘** 查看快捷键，拖动提示条调整位置，双击回到底部。按 ⇧⌘B 切换平滑缓冲，按 ⇧⌘I 查看实际显示帧率，⌘W 停止串流并保留主机应用。[配对、操作和性能说明](docs/game.md)
 
 如果接收帧率接近 60 FPS，画面却每隔半秒顿一下，可以参考 [Mac 上的 Wi-Fi 抖动实测](docs/game.md#wi-fi-抖动实测)。
 

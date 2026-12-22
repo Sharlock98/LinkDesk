@@ -3,7 +3,7 @@ import CoreVideo
 import QuartzCore
 
 @main struct CheckGame {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let suite = "local.linkdesk.game-test.\(UUID().uuidString)"
@@ -20,6 +20,37 @@ import QuartzCore
         let host = GameHost(" PC.local ","47989")!
         precondition(host.https == 47984 && host.address == "pc.local")
         let other = GameHost("pc.local","48989")!
+        var attempts = 0, waits = 0
+        let result = try await GameMode.readHost(recovering:true,retryDelay:.zero) {
+            attempts += 1
+            if attempts < 4 { throw GameHostUnavailable(host:host) }
+            return "connected"
+        } waiting: { waits += 1 }
+        precondition(result == "connected" && attempts == 4 && waits == 3)
+        for recovering in [false,true] {
+            attempts = 0
+            do {
+                try await GameMode.readHost(recovering:recovering,retryDelay:.zero) {
+                    attempts += 1
+                    throw GameHostUnavailable(host:host)
+                } waiting: {}
+                preconditionFailure("Unreachable hosts must fail")
+            } catch is GameHostUnavailable { precondition(attempts == (recovering ? 15 : 1)) }
+        }
+        do {
+            try await GameMode.readHost(recovering:true,retryDelay:.zero) {
+                throw GameError("certificate mismatch")
+            } waiting: { preconditionFailure("Must not retry identity failures") }
+            preconditionFailure("Must report identity failures")
+        } catch is GameError {}
+        let cancelled = Task { @MainActor in
+            try await GameMode.readHost(recovering:true) {
+                throw GameHostUnavailable(host:host)
+            } waiting: { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        do { try await cancelled.value; preconditionFailure("Cancellation was ignored") }
+        catch is CancellationError {}
+        print("Read-only recovery, retry limits, certificate errors and cancellation passed")
         let client = GameClient(host:host)
         precondition((try? client.streamingURL("rtspenc://192.0.2.2:48010")) != nil)
         for invalid in ["rtsp://pc.local:48010","rtspenc://pc.local:22","rtspenc://user@pc.local:48010",
@@ -120,7 +151,8 @@ import QuartzCore
         report.observe(GameSample(frames:60,decoded:60,displayed:0),visible:false)
         precondition(report.elapsed == 4)
 
-        _ = try GameRenderer()
+        let renderer = try GameRenderer()
+        try checkShortcuts(renderer,defaults:defaults)
         let model = Connections(defaults:defaults,passwords:LocalPasswords(root:temporary))
         var pc = PC()
         pc.host = host.address; pc.user = "Example"; pc.alias = "书房电脑"; pc.disconnectPower = .sleep
@@ -144,6 +176,52 @@ import QuartzCore
                 try snapshot(Home(model:model),name:"home",size:CGSize(width:778,height:622),dark:dark)
             }
         }
+    }
+
+    @MainActor private static func checkShortcuts(_ renderer:GameRenderer,defaults:UserDefaults) throws {
+        let wide = CGRect(x:0,y:0,width:1152,height:800)
+        let video = CGRect(x:0,y:76,width:1152,height:648)
+        let window = NSWindow(contentRect:wide,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let screen = GameScreen(renderer,GameProfile(),defaults:defaults)
+        window.contentView = screen
+        let bar = screen.subviews.compactMap { $0 as? GameShortcutBar }.first!
+        precondition(bar.isHidden)
+        bar.update(locked:true,stats:true,smooth:false,fullscreen:true)
+        bar.place(in:wide,video:video)
+        bar.reveal()
+        let original = bar.frame
+        precondition(!bar.isHidden && original.midX == wide.midX && original.minY > video.maxY)
+        func preview(_ name:String) throws {
+            guard CommandLine.arguments.contains("--preview") else { return }
+            let rep = bar.bitmapImageRepForCachingDisplay(in:bar.bounds)!
+            bar.cacheDisplay(in:bar.bounds,to:rep)
+            try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/game/shortcuts-\(name).png"))
+        }
+        try preview("wide")
+        func mouse(_ type:NSEvent.EventType, _ x:CGFloat, _ y:CGFloat, count:Int = 1) -> NSEvent {
+            NSEvent.mouseEvent(with:type,location:screen.convert(CGPoint(x:x,y:y),to:nil),
+                               modifierFlags:.command,timestamp:0,windowNumber:window.windowNumber,
+                               context:nil,eventNumber:1,clickCount:count,pressure:1)!
+        }
+        bar.mouseDown(with:mouse(.leftMouseDown,original.midX,original.midY))
+        bar.mouseDragged(with:mouse(.leftMouseDragged,-200,-50))
+        bar.dismiss() // Command can be released before the mouse button.
+        precondition(bar.isHidden && wide.contains(bar.frame) && bar.frame.minX == 8 && bar.frame.minY == 6)
+        let restored = GameShortcutBar(defaults:defaults)
+        restored.place(in:wide,video:video)
+        precondition(restored.frame == bar.frame)
+        bar.reveal()
+        bar.mouseDown(with:mouse(.leftMouseDown,bar.frame.midX,bar.frame.midY,count:2))
+        precondition(bar.frame == original)
+        let narrow = CGRect(x:0,y:0,width:640,height:360)
+        bar.place(in:narrow,video:narrow)
+        precondition(narrow.contains(bar.frame) && bar.frame.height > original.height)
+        try preview("narrow")
+        screen.release()
+        precondition(bar.isHidden)
+        print("Shortcut band, drag bounds, saved position, reset, narrow layout and focus loss passed")
     }
 
     @MainActor private static func snapshot<Content: View>(_ view:Content,name:String,size:CGSize,dark:Bool) throws {

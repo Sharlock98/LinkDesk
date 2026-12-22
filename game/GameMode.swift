@@ -26,6 +26,11 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
     private var activity: NSObjectProtocol?
     private var afterStop: (() -> Void)?
     private var closingSetup = false
+    // The stream can be the last visible window while the RDP window is closed.
+    // During teardown AppKit must not turn that transition into an app quit.
+    var returningToSetup: Bool {
+        phase == .stopping && setupWindow != nil && !closingSetup && afterStop == nil
+    }
     var isKey: Bool { playWindow?.isKeyWindow == true || setupWindow?.isKeyWindow == true }
     var host: GameHost? { GameHost(address,port) }
     var busy: Bool { phase != .ready }
@@ -84,8 +89,9 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         } else { paired = false }
     }
 
-    func check() {
+    func check(recovering:Bool = false) {
         guard let host, !busy else { return }
+        guard !recovering || vault.contains(host) else { return }
         let token = UUID()
         generation = token
         error = ""
@@ -93,12 +99,12 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         apps = []
         hostInfo = nil
         phase = .checking
-        status = "正在连接 Sunshine…"
+        status = recovering ? "串流中断，正在检查 Sunshine 是否已恢复…" : "正在连接 Sunshine…"
         let client = GameClient(host:host)
         operation = Task { [self] in
             do {
                 let identity: GameIdentity
-                if vault.contains(host) {
+                if recovering || vault.contains(host) {
                     identity = try vault.load(host)
                 } else {
                     phase = .pairing
@@ -115,8 +121,15 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
                     pin = ""
                     phase = .checking
                 }
-                let info = try await client.server(identity)
-                let entries = try await client.apps(identity)
+                // Retry only authenticated, read-only discovery. Never re-pair,
+                // launch an app or resume screen sharing without a user action.
+                let (info,entries) = try await Self.readHost(recovering:recovering) {
+                    let info = try await client.server(identity)
+                    return (info,try await client.apps(identity))
+                } waiting: { [weak self] in
+                    guard let self, self.generation == token else { return }
+                    self.status = "正在等待 Sunshine 响应。Windows 解锁或切换桌面后可能需要几十秒。"
+                }
                 guard generation == token else { return }
                 hostInfo = info
                 apps = entries
@@ -129,7 +142,8 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
                     profile.appID = (entries.first { $0.name.lowercased() == "desktop" } ?? entries.first)?.id
                 }
                 remember(host)
-                status = "主机已连接 · " + (info.hevc ? "支持 HEVC 和 H.264" : "支持 H.264")
+                status = recovering ? "主机已恢复连接，点右侧按钮重新串流。" :
+                    "主机已连接 · " + (info.hevc ? "支持 HEVC 和 H.264" : "支持 H.264")
             } catch {
                 guard generation == token else { return }
                 status = ""
@@ -141,6 +155,23 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
             phase = .ready
             operation = nil
             pin = ""
+        }
+    }
+
+    static func readHost<T>(recovering:Bool, retryDelay:Duration = .seconds(3),
+                            read:() async throws -> T, waiting:() -> Void) async throws -> T {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(42)
+        var remaining = recovering ? 14 : 0
+        while true {
+            try Task.checkCancellation()
+            do { return try await read() }
+            catch let error as GameHostUnavailable {
+                guard remaining > 0, clock.now < deadline else { throw error }
+                remaining -= 1
+                waiting()
+                try await Task.sleep(for:retryDelay)
+            }
         }
     }
 
@@ -187,7 +218,7 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         operation = Task { [self] in
             do {
                 let renderer = try GameRenderer()
-                let view = GameScreen(renderer,settings)
+                let view = GameScreen(renderer,settings,defaults:model.defaults)
                 screen = view
                 let hz = setupWindow?.screen?.maximumFramesPerSecond ?? 60
                 let launch = try await GameClient(host:host).launch(vault.load(host),profile:settings,app:app,displayHz:hz)
@@ -220,10 +251,10 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         case .audioError: screen?.setAudioError()
         case .ended(let code):
             switch code {
-            case 0: stop()
+            case 0: stop(refreshHost:true)
             case -100,-101: stop(message:"没有收到视频，请检查 Windows 显示器与局域网 UDP 连接。")
             case -103: stop(message:"主机报告当前内容无法采集。")
-            default: stop(message:"串流中断（\(code)）。可以重新连接以继续当前应用。")
+            default: stop(message:"串流中断（\(code)）。可以重新连接以继续当前应用。",refreshHost:true)
             }
         }
     }
@@ -234,7 +265,7 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         let rect = NSRect(x:area.midX-w/2,y:area.midY-w*9/32,width:w,height:w*9/16)
         let window = NSWindow(contentRect:rect,styleMask:[.titled,.closable,.resizable,.miniaturizable],
                               backing:.buffered,defer:false)
-        window.title = "\(host.address)  ·  游戏模式  ·  ⇧⌘M 鼠标  ⇧⌘I 统计  ⇧⌘B 平滑  ⌘W 断开"
+        window.title = "\(host.address)  ·  游戏模式  ·  按住 ⌘ 查看快捷键"
         window.contentMinSize = NSSize(width:640,height:360)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -278,8 +309,9 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         stop(restart:true)
     }
 
-    func stop(message:String = "", restart:Bool = false, closing:Bool = false) {
+    func stop(message:String = "", restart:Bool = false, closing:Bool = false, refreshHost:Bool = false) {
         guard busy, phase != .stopping else { return }
+        if closing { closingSetup = true }
         let token = UUID()
         generation = token
         let before = phase
@@ -295,6 +327,7 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
         if let activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
         playWindow?.delegate = nil
         if playWindow?.isKeyWindow == true { model.transferFocused = false }
+        if returningToSetup && playWindow != nil { setupWindow?.orderFront(nil) }
         playWindow?.close()
         playWindow = nil
         screen = nil
@@ -315,6 +348,7 @@ final class GameMode: NSObject, NSWindowDelegate, ObservableObject {
             guard !closing, !closingSetup else { return }
             setupWindow?.makeKeyAndOrderFront(nil)
             if restart && canStart { start() }
+            else if refreshHost && before == .playing && paired { check(recovering:true) }
         }
     }
 

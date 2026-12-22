@@ -30,6 +30,7 @@ struct GamePanel: View {
                         Link("Sunshine 官方安装指南",destination:URL(string:"https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2getting__started.html")!)
                         Divider()
                         Text("游戏中的快捷键").font(.headline)
+                        Text("按住 ⌘ 显示快捷键，松开收起。拖动提示条可调整位置，双击回到底部。")
                         Grid(alignment:.leading,horizontalSpacing:22,verticalSpacing:6) {
                             GridRow { Text("⇧⌘M"); Text("锁定鼠标或切回桌面指针") }
                             GridRow { Text("⇧⌘I"); Text("显示或隐藏性能统计") }

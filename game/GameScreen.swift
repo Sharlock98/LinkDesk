@@ -33,6 +33,8 @@ final class GameScreen: NSView {
     private let pad = GamePad()
     private let hud = GameLabel(12)
     private let note = GameLabel(13)
+    private let shortcuts: GameShortcutBar
+    private var resumeCapture = false
     private var hintID = 0
     private var captured = false
     private var running = false
@@ -50,8 +52,9 @@ final class GameScreen: NSView {
     var lowerRate: (() -> Void)?
     var onToggle: ((Bool,Bool,Bool) -> Void)?
 
-    init(_ renderer:GameRenderer, _ profile:GameProfile) {
+    init(_ renderer:GameRenderer, _ profile:GameProfile, defaults:UserDefaults = .standard) {
         self.renderer = renderer
+        shortcuts = GameShortcutBar(defaults:defaults)
         relative = profile.relativeMouse
         smoothing = profile.smoothing
         renderer.setSmoothing(smoothing)
@@ -62,6 +65,7 @@ final class GameScreen: NSView {
         layer?.addSublayer(renderer.layer)
         addSubview(hud)
         addSubview(note)
+        addSubview(shortcuts)
         hud.isHidden = !profile.stats
         note.isHidden = true
         autoresizingMask = [.width,.height]
@@ -79,6 +83,26 @@ final class GameScreen: NSView {
         hud.setFrameOrigin(.init(x:15,y:15))
         note.setFrameOrigin(.init(x:max(8,(bounds.width-note.frame.width)/2),
                                   y:bounds.height-note.frame.height-22))
+        if !shortcuts.isHidden { positionShortcuts() }
+    }
+    private func positionShortcuts() {
+        shortcuts.update(locked:resumeCapture,stats:!hud.isHidden,smooth:smoothing,
+                         fullscreen:window?.styleMask.contains(.fullScreen) == true)
+        shortcuts.place(in:bounds,video:renderer.layer.frame)
+    }
+    private func showShortcuts(_ show:Bool) {
+        guard show == shortcuts.isHidden else { return }
+        if show {
+            resumeCapture = captured
+            unlockMouse()
+            note.isHidden = true
+            positionShortcuts()
+            shortcuts.reveal()
+        } else {
+            shortcuts.dismiss()
+            if resumeCapture { lockMouse(silent:true) }
+            resumeCapture = false
+        }
     }
     func format(_ value:String, width:Int, height:Int) {
         codec = value
@@ -86,6 +110,7 @@ final class GameScreen: NSView {
         needsLayout = true
     }
     func showHint(_ text:String, seconds:Double = 4) {
+        guard shortcuts.isHidden else { return }
         hintID += 1
         let id = hintID
         note.show(text)
@@ -104,7 +129,7 @@ final class GameScreen: NSView {
 #else
         if window?.isKeyWindow == true { pad.activate() }
 #endif
-        showHint((relative ? "点按画面锁定鼠标" : "当前使用桌面指针") + "   ·   ⇧⌘M 鼠标   ·   ⇧⌘I 统计   ·   ⇧⌘B 平滑   ·   ⌘W 断开",seconds:7)
+        showHint((relative ? "点按画面锁定鼠标" : "当前使用桌面指针") + "   ·   按住 ⌘ 查看快捷键，可拖动提示条",seconds:4)
     }
     func stop() {
         release()
@@ -156,16 +181,21 @@ final class GameScreen: NSView {
     }
 
     func release() {
+        resumeCapture = false
+        shortcuts.dismiss()
         input.release()
         pad.suspend()
+        unlockMouse()
+    }
+    private func unlockMouse() {
         if captured {
             CGAssociateMouseAndMouseCursorPosition(1)
             NSCursor.unhide()
             captured = false
         }
     }
-    private func lockMouse() {
-        guard !captured, running, window?.isKeyWindow == true else { return }
+    private func lockMouse(silent:Bool = false) {
+        guard !captured, shortcuts.isHidden, running, window?.isKeyWindow == true else { return }
         guard CGAssociateMouseAndMouseCursorPosition(0) == .success else {
             relative = false
             showHint("无法锁定鼠标，已切换为桌面指针。")
@@ -173,7 +203,7 @@ final class GameScreen: NSView {
         }
         NSCursor.hide()
         captured = true
-        showHint("已锁定鼠标   ·   ⇧⌘M 释放",seconds:2)
+        if !silent { showHint("已锁定鼠标   ·   ⇧⌘M 释放",seconds:2) }
     }
     override func resignFirstResponder() -> Bool { release(); return true }
     override func viewWillMove(toWindow newWindow:NSWindow?) {
@@ -182,7 +212,11 @@ final class GameScreen: NSView {
     }
 
     func toggleMouse() {
-        if captured {
+        if !shortcuts.isHidden {
+            resumeCapture.toggle()
+            relative = resumeCapture
+            positionShortcuts()
+        } else if captured {
             release()
             relative = false
             showHint("桌面指针   ·   ⇧⌘M 锁定鼠标")
@@ -194,11 +228,13 @@ final class GameScreen: NSView {
     }
     func toggleHUD() {
         hud.isHidden.toggle()
+        if !shortcuts.isHidden { positionShortcuts() }
         onToggle?(!hud.isHidden,relative,smoothing)
     }
     func toggleSmoothing() {
         smoothing.toggle()
         renderer.setSmoothing(smoothing)
+        if !shortcuts.isHidden { positionShortcuts() }
         showHint(smoothing ? "已开启平滑缓冲，按网络抖动调整   ·   ⇧⌘B 切回低延迟" :
                             "已关闭平滑缓冲，优先响应操作   ·   ⇧⌘B 开启平滑")
         onToggle?(!hud.isHidden,relative,smoothing)
@@ -217,14 +253,18 @@ final class GameScreen: NSView {
         if event.keyCode == 13 { onEnd?(""); return true }
         return super.performKeyEquivalent(with:event)
     }
-    override func flagsChanged(with e:NSEvent) { if running { input.modifiers(e) } }
+    override func flagsChanged(with e:NSEvent) {
+        guard running, window?.isKeyWindow == true else { return }
+        input.modifiers(e)
+        showShortcuts(e.modifierFlags.contains(.command))
+    }
     override func keyDown(with e:NSEvent) {
         guard running, !e.isARepeat, !e.modifierFlags.contains(.command) else { return }
         input.key(e.keyCode,true)
     }
     override func keyUp(with e:NSEvent) { if running { input.key(e.keyCode,false) } }
     private func move(_ e:NSEvent, drag:Bool = false) {
-        guard running, window?.isKeyWindow == true else { return }
+        guard running, shortcuts.isHidden, window?.isKeyWindow == true else { return }
         if captured {
             input.move(x:e.cgEvent?.getDoubleValueField(.mouseEventDeltaX) ?? e.deltaX,
                        y:e.cgEvent?.getDoubleValueField(.mouseEventDeltaY) ?? e.deltaY)
@@ -238,7 +278,7 @@ final class GameScreen: NSView {
     override func rightMouseDragged(with e:NSEvent) { mouseDragged(with:e) }
     override func otherMouseDragged(with e:NSEvent) { mouseDragged(with:e) }
     override func mouseDown(with e:NSEvent) {
-        guard running, captured || renderer.layer.frame.contains(convert(e.locationInWindow,from:nil)) else { return }
+        guard running, shortcuts.isHidden, captured || renderer.layer.frame.contains(convert(e.locationInWindow,from:nil)) else { return }
         window?.makeFirstResponder(self)
         if !captured && relative { lockMouse(); return }
         if !captured { move(e) }
@@ -250,7 +290,7 @@ final class GameScreen: NSView {
     override func rightMouseUp(with e:NSEvent) { mouseUp(with:e) }
     override func otherMouseUp(with e:NSEvent) { mouseUp(with:e) }
     override func scrollWheel(with e:NSEvent) {
-        guard running, captured || (!relative && renderer.layer.frame.contains(convert(e.locationInWindow,from:nil))) else { return }
+        guard running, shortcuts.isHidden, captured || (!relative && renderer.layer.frame.contains(convert(e.locationInWindow,from:nil))) else { return }
         input.scroll(e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 3 : 120))
     }
 }

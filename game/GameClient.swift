@@ -38,6 +38,13 @@ private final class GameTLS: NSObject, URLSessionTaskDelegate, @unchecked Sendab
     }
 }
 
+struct GameHostUnavailable: LocalizedError {
+    let host: GameHost
+    var errorDescription: String? {
+        "无法连接 \(host.address) 的 \(host.https) 端口。若刚解锁 Windows，请稍等再刷新，或检查 Sunshine 和局域网访问。"
+    }
+}
+
 struct GameClient {
     let host: GameHost
 
@@ -88,6 +95,10 @@ struct GameClient {
                 throw GameError("无法核对 Sunshine 证书。请先确认主机身份，若已重装请移除旧配对后重试。")
             }
             if code == NSURLErrorTimedOut && path == "/pair" { throw GameError("配对已超时，请重新获取配对码。") }
+            if secure && (path == "/serverinfo" || path == "/applist") &&
+                [NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut].contains(code) {
+                throw GameHostUnavailable(host:host)
+            }
             throw GameError("无法连接 \(host.address) 的 \(port) 端口，请确认 Sunshine 正在运行并允许局域网访问。")
         }
     }
