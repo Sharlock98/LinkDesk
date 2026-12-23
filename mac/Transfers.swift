@@ -150,8 +150,26 @@ final class Transfers: ObservableObject {
                 do { try connections.saveSharedPassword(login.secret,for:target) }
                 catch { self.error = "SFTP 已连接，但共享密码未能保存。请检查电脑记录和目录权限。" }
             }
-            try await read(.remote,".")
-            return ""
+            let initial = try await client.initialDirectory()
+            try Task.checkCancellation()
+            remote.show(initial.listing)
+            return initial.isDesktop ? "" : "远端桌面不可用，已打开远端主目录。"
+        }
+    }
+
+    func openLocalStart(downloads:URL? = FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first,
+                        home:String = NSHomeDirectory()) {
+        guard local.directory == nil else { return }
+        run("正在打开本机下载目录…") { [self] in
+            if let downloads {
+                do {
+                    try await read(.local,downloads.path)
+                    return ""
+                } catch is CancellationError { throw CancellationError() }
+                catch { try Task.checkCancellation() }
+            }
+            try await read(.local,home)
+            return "本机下载目录不可用，已打开主目录。"
         }
     }
 
@@ -411,8 +429,6 @@ struct TransferView: View {
             Divider()
             footer
         }.frame(minWidth:880,minHeight:500).background(Color(nsColor:.windowBackgroundColor)).ignoresSafeArea()
-        .onAppear {
-            if model.local.directory == nil { model.browse(.local,NSHomeDirectory()) }
-        }
+        .onAppear { model.openLocalStart() }
     }
 }

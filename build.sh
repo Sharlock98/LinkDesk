@@ -44,8 +44,8 @@ if [ "$game" = 1 ]; then
   cp "$core/src/LICENSE.txt" "$res/Moonlight-GPLv3.txt"
   for name in enet nanors; do cp "$core/src/$name/LICENSE" "$res/$name-LICENSE.txt"; done
   plutil -replace NSLocalNetworkUsageDescription -string "连接指定的远程桌面、SFTP 设备和 Sunshine 游戏主机。" "$contents/Info.plist"
-  plutil -replace CFBundleVersion -string "21" "$contents/Info.plist"
-  plutil -replace CFBundleShortVersionString -string "0.9.1" "$contents/Info.plist"
+  plutil -replace CFBundleVersion -string "23" "$contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "0.9.2" "$contents/Info.plist"
   extra=(-D LINKDESK_GAME -Xcc -I"$core/src/src" game/*.swift "$core/libgame.a"
     "$core/lib/libmoonlight-common-c.a" "$core/lib/enet/libenet.a"
     "$lib/libopus.0.dylib" "$lib/libcrypto.3.dylib" -lexpat -framework AudioToolbox

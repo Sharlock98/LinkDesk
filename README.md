@@ -52,7 +52,7 @@ SFTP 可以独立使用。远端需要启用 SSH 和 SFTP，并允许当前账�
 
 1. 点已保存电脑旁的 **SFTP**，或从首页打开「文件传输」。核对地址、用户名和 SSH 端口（默认 `22`）。
 2. 如果 SSH 和远程桌面的密码不同，取消「与远程桌面共用密码」。点「连接」，首次连接或主机密钥变化时核对 SSH 指纹。
-3. **左栏是 Mac，右栏是远端**。先在接收端打开目标文件夹，再把文件拖到另一栏，或点击「上传 →」「← 下载」。
+3. **左栏默认打开 Mac 的「下载」，右栏默认打开远端的「桌面」**。确认接收目录后，把文件拖到另一栏，或点击「上传 →」「← 下载」。默认目录不可用时，对应栏会显示主目录。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
@@ -65,7 +65,7 @@ SFTP 可以独立使用。远端需要启用 SSH 和 SFTP，并允许当前账�
 
 ## 游戏模式
 
-从 GitHub 下载的 LinkDesk 0.9.1 已包含游戏模式。在 Windows 上运行 [Sunshine](https://github.com/LizardByte/Sunshine/releases)，Mac 上选中电脑后点击「游戏模式」或按 ⌘G，首次配对完成后选择 Desktop。自行构建时请使用 `./build.sh --game`。
+从 GitHub 下载的 LinkDesk 最新版已包含游戏模式。在 Windows 上运行 [Sunshine](https://github.com/LizardByte/Sunshine/releases)，Mac 上选中电脑后点击「游戏模式」或按 ⌘G，首次配对完成后选择 Desktop。自行构建时请使用 `./build.sh --game`。
 
 游戏模式会共享 Windows 本机屏幕。建议先试 **1440p、60 FPS、35 Mbps**。按住 **⌘** 查看快捷键，拖动提示条调整位置，双击回到底部。按 ⇧⌘B 切换平滑缓冲，按 ⇧⌘I 查看实际显示帧率，⌘W 停止串流并保留主机应用。[配对、操作和性能说明](docs/game.md)
 

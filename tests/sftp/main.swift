@@ -27,12 +27,20 @@ struct SFTPTest {
         connections.password = "unrelated"
         let files = Transfers(target,connections:connections)
         precondition(files.sharePassword && files.password.isEmpty && files.port == "22")
+        let downloads = root.appendingPathComponent("Downloads",isDirectory:true)
+        try FileManager.default.createDirectory(at:downloads,withIntermediateDirectories:false)
+        files.openLocalStart(downloads:downloads,home:root.path)
+        await files.operation?.value
+        precondition(files.local.path == downloads.standardizedFileURL.path && files.local.back.isEmpty)
+        files.openLocalStart(downloads:nil,home:root.path)
+        precondition(files.operation == nil && files.local.path == downloads.standardizedFileURL.path)
         files.port = port
         precondition(!files.sharePassword && files.canShare)
         files.sharePassword = true
         files.connect()
         await files.operation?.value
         precondition(files.directory != nil && files.error.isEmpty)
+        precondition(files.remote.path == "/" && files.remote.back.isEmpty)
         precondition(connections.pc == other && connections.password == "unrelated")
         try await testPanes(files,root:root)
         try await testBatch(files,root:root)
@@ -43,11 +51,22 @@ struct SFTPTest {
         precondition((try? files.credentials()) == nil)
         connections.password = "test-only"
         let firstLogin = Transfers(target,connections:connections)
+        firstLogin.openLocalStart(downloads:root.appendingPathComponent("missing"),home:root.path)
+        await firstLogin.operation?.value
+        precondition(firstLogin.local.path == root.standardizedFileURL.path && firstLogin.error.isEmpty)
+        let desktop = root.appendingPathComponent("remote/Desktop",isDirectory:true)
+        try FileManager.default.createDirectory(at:desktop,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:desktop) }
         firstLogin.port = port
         firstLogin.sharePassword = true
         firstLogin.connect()
         await firstLogin.operation?.value
         precondition(firstLogin.directory != nil && firstLogin.error.isEmpty)
+        precondition(firstLogin.remote.path == "/Desktop" && firstLogin.remote.back.isEmpty)
+        firstLogin.browse(.remote,".")
+        await firstLogin.operation?.value
+        precondition(firstLogin.remote.path == "/" && firstLogin.remote.back == ["/Desktop"])
+        print("Downloads and Desktop defaults, home fallback and manual navigation passed")
         precondition(connections.hasPassword && connections.password.isEmpty)
         precondition((try? passwords.read(target)) == "test-only" && !passwords.contains(other))
         firstLogin.disconnect()
@@ -349,11 +368,40 @@ struct SFTPTest {
         print("Rolling speed, idle reset, percentage and average passed")
     }
 
+    static func testHomeListing(root:URL) throws {
+        let fm = FileManager.default
+        let home = root.appendingPathComponent("test-home",isDirectory:true)
+        try fm.createDirectory(at:home,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:home) }
+        for name in ["Desktop","Documents","Downloads"] {
+            let child = home.appendingPathComponent(name,isDirectory:true)
+            try fm.createDirectory(at:child,withIntermediateDirectories:false)
+            try Data().write(to:child.appendingPathComponent("private.txt"))
+        }
+        try fm.createSymbolicLink(atPath:home.appendingPathComponent("shortcut").path,withDestinationPath:"Desktop")
+        let file = home.appendingPathComponent(".样例🌏")
+        try Data("test".utf8).write(to:file)
+        try fm.setAttributes([.posixPermissions:0o640],ofItemAtPath:file.path)
+        // Enough records for multiple kernel batches, including a short final record.
+        for index in 0..<950 { try Data().write(to:home.appendingPathComponent("entry-\(index)")) }
+        for _ in 0..<2 {
+            let list = try FileListing.homeListing(home)
+            let folders = list.items.filter(\.folder)
+            precondition(list.items.count == 954 && list.omitted == 1)
+            precondition(Set(folders.map(\.name)) == ["Desktop","Documents","Downloads"])
+            precondition(folders.allSatisfy { $0.size == nil && $0.modified != nil })
+            let entry = list.items.first { $0.name == ".样例🌏" }
+            precondition(entry?.size == 4 && entry?.permissions == 0o640 && entry?.modified != nil)
+        }
+        print("Home listing across batches, folder metadata, hidden names and link exclusion passed")
+    }
+
     static func main() async throws {
         testSpeed()
         let client = SFTPClient()
         let args = CommandLine.arguments
         let local = URL(fileURLWithPath:args[3])
+        try testHomeListing(root:local)
         try await testSharedPassword(root:local,port:args[1],fingerprint:args[2])
         let fingerprint = try await client.handshake(host:"127.0.0.1",port:UInt16(args[1])!,user:"sample")
         precondition(fingerprint == args[2])

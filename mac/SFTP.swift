@@ -163,6 +163,22 @@ actor SFTPClient {
         return channel
     }
 
+    // Resolve relative to the authenticated account, including SFTP-only
+    // servers. Don't follow a symlink or create a missing desktop on login.
+    func initialDirectory() throws -> (listing:FileListing, isDesktop:Bool) {
+        let home = try list(".")
+        for name in ["Desktop","桌面"] where home.items.contains(where:{ $0.folder && $0.name == name }) {
+            do {
+                let desktop = try list(home.child(name))
+                return (desktop,true)
+            } catch let error as TransferError {
+                try Task.checkCancellation()
+                if !connected { throw error }
+            }
+        }
+        return (home,false)
+    }
+
     func list(_ path: String) throws -> FileListing {
         let sftp = try session()
         let start = ProcessInfo.processInfo.systemUptime

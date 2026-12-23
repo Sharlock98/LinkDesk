@@ -1,8 +1,10 @@
 import Foundation
+import Darwin
 
 extension FileListing {
     static func local(_ path: String) async throws -> FileListing {
         let url = URL(fileURLWithPath:(path as NSString).expandingTildeInPath,isDirectory:true).standardizedFileURL
+        if url.path == NSHomeDirectory() { return try homeListing(url) }
         let fm = FileManager.default
         let names = try fm.contentsOfDirectory(atPath:url.path)
         var items = [FileEntry]()
@@ -16,6 +18,70 @@ extension FileListing {
             let folder = type == .typeDirectory
             items.append(FileEntry(name:name,folder:folder,size:folder ? nil : attr[.size] as? UInt64,
                                    modified:attr[.modificationDate] as? Date,permissions:attr[.posixPermissions] as? UInt32))
+        }
+        return FileListing(path:url.path,items:items,omitted:omitted)
+    }
+
+    // Opening the browser must not probe Desktop, Documents, Downloads or
+    // any other child. Read names and metadata from the home directory itself.
+    static func homeListing(_ url: URL) throws -> FileListing {
+        let fd = open(url.path,O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue:errno) ?? .EIO) }
+        defer { close(fd) }
+        var request = attrlist()
+        request.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        request.commonattr = ATTR_CMN_RETURNED_ATTRS | UInt32(ATTR_CMN_ERROR | ATTR_CMN_NAME |
+            ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_ACCESSMASK)
+        request.fileattr = UInt32(ATTR_FILE_DATALENGTH)
+        var buffer = [UInt8](repeating:0,count:64*1024)
+        var items = [FileEntry]()
+        var omitted = 0
+        while true {
+            try Task.checkCancellation()
+            let count = getattrlistbulk(fd,&request,&buffer,buffer.count,0)
+            if count == 0 { break }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue:errno) ?? .EIO)
+            }
+            try buffer.withUnsafeBytes { bytes in
+                var offset = 0
+                for _ in 0..<count {
+                    // Darwin packs only the returned fields, in attribute order
+                    // on 4-byte boundaries. Directories have no file-size slot.
+                    var cursor = offset
+                    var end = bytes.count
+                    func take<T:BitwiseCopyable>(_ type:T.Type) throws -> T {
+                        guard MemoryLayout<T>.size <= end-cursor else { throw POSIXError(.EIO) }
+                        defer { cursor += MemoryLayout<T>.size }
+                        return bytes.loadUnaligned(fromByteOffset:cursor,as:type)
+                    }
+                    let length = Int(try take(UInt32.self))
+                    guard length >= 4, length <= bytes.count-offset else { throw POSIXError(.EIO) }
+                    offset += length
+                    end = offset
+                    let present = try take(attribute_set_t.self)
+                    func has(_ bit:Int32) -> Bool { present.commonattr & UInt32(bit) != 0 }
+                    let error = has(ATTR_CMN_ERROR) ? try take(UInt32.self) : 0
+                    guard error == 0, has(ATTR_CMN_NAME), has(ATTR_CMN_OBJTYPE) else { omitted += 1; continue }
+                    let refOffset = cursor
+                    let ref = try take(attrreference_t.self)
+                    let kind = try take(UInt32.self)
+                    let modified = has(ATTR_CMN_MODTIME) ? try take(timespec.self) : nil
+                    let access = has(ATTR_CMN_ACCESSMASK) ? try take(UInt32.self) : nil
+                    let size = present.fileattr & request.fileattr != 0 ? try take(Int64.self) : nil
+                    let first = refOffset + Int(ref.attr_dataoffset)
+                    let last = first + Int(ref.attr_length) - 1
+                    let folder = kind == VDIR.rawValue
+                    guard folder || kind == VREG.rawValue, first >= cursor, last >= first, last < end,
+                          bytes[last] == 0, let name = String(bytes:bytes[first..<last],encoding:.utf8),
+                          FileEntry.validName(name) else { omitted += 1; continue }
+                    items.append(FileEntry(name:name,folder:folder,
+                        size:folder ? nil : size.flatMap { UInt64(exactly:$0) },
+                        modified:modified.map { Date(timeIntervalSince1970:Double($0.tv_sec) + Double($0.tv_nsec)/1e9) },
+                        permissions:access.map { $0 & 0o7777 }))
+                }
+            }
         }
         return FileListing(path:url.path,items:items,omitted:omitted)
     }

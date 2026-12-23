@@ -11,6 +11,9 @@
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>连接你指定的远程桌面或 SFTP 设备以传输文件。</string>
+<key>NSDesktopFolderUsageDescription</key><string>在 SFTP 本机栏中浏览桌面、上传所选项目或将远端文件保存到桌面。</string>
+<key>NSDocumentsFolderUsageDescription</key><string>在 SFTP 本机栏中浏览文稿、上传所选项目或将远端文件保存到文稿。</string>
+<key>NSDownloadsFolderUsageDescription</key><string>在 SFTP 本机栏中浏览下载目录、上传所选项目或将远端文件保存到下载目录。</string>
 <key>UTExportedTypeDeclarations</key><array><dict>
     <key>UTTypeIdentifier</key><string>local.linkdesk.entry</string>
     <key>UTTypeDescription</key><string>LinkDesk 文件传输项</string>
